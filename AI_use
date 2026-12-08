@@ -1,1 +1,15 @@
+Platform used: Claude
 
+1st Prompt: Hello Claude. Here is my Python program. Build a simple, mobile-friendly web page that does exactly the same thing. Keep every rule, number and condition from my code the same. Don't add new features. Do not translate it from python.
+- This prompt prepped the AI to create the front end of the program
+
+2nd Prompt: The code was attached in this prompt because I sent the first prompt without the original python program.
+- This prompt led to the creation of the page with all the rules and features created in the original code remaining intact.
+
+AI response:
+Names and course names: an empty entry, a single space, ".", ",", "none" or "None" is rejected with your exact error messages. The page asks again until the entry is valid.
+Year: only 1, 2, 3 or 4 is accepted.
+Scores: anything that isn't a number gets "Invalid input…", and anything outside 0–100 gets "Invalid score…". Numbers are read and shown the way Python does it, so 85 appears as 85.0 and an average like 83.33333333333333 is printed in full.
+Letter grades: A is 80–100, B 70–79, C 60–69, D 50–59, E 40–49 and F is below 40. These use the same boundaries as your code.
+Verdict: the total is divided by 3, and an average of 65 or more is PASS.
+Report: it keeps your exact headings and line wording, ending with "Thank you for using the Grade Checker."
