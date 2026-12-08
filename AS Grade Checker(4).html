@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AS Grade Checker</title>
+<meta name="claude:search" content="A step-by-step student grade checker. The student enters their name, year and three course names with scores from 0 to 100, then sees a grade report with total, average, pass or fail verdict and a letter grade for each course. Looks like a printed exam result slip, like a school report card.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, calm, like a school office handing over a result slip.
+   IDEA: the console conversation becomes a printed exam slip, filled in line by line.
+   PICTURE: the slip itself: questions answered above, the one live question below.
+   COLOUR and TYPE: white, ink #121212, red #e3120b for errors and the tab, slate #2e6f8e; Source Serif 4 + Inter.
+   LAYOUT: one centred column, max 560px, works on a phone first. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#eef2f4);--mute:light-dark(#5a6470,#9fb0ba);--red:light-dark(#e3120b,#ff5a4f);--slate:light-dark(#2e6f8e,#7fb8d4);--panel:light-dark(#e3ecf0,#182730);--rule:light-dark(#c9d5db,#2a3c47)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:560px;margin:0 auto;padding:24px max(5vw,16px) 48px}
+h1{font:600 clamp(28px,7vw,40px)/1.08 "Source Serif 4",Georgia,serif;margin:14px 0 20px;text-wrap:balance}
+.tab{display:inline-block;background:var(--red);color:#fff;font-size:13px;font-weight:600;padding:4px 10px;border-radius:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<span class="tab">AS Grade Checker</span>
+<h1>WELCOME STUDENT, TO THE GRADE CHECKER</h1>
+
+<style>
+.slip{background:var(--panel);border-radius:6px;padding:16px 18px}
+.log{list-style:none;margin:0;padding:0}
+.log li{padding:8px 0;border-bottom:1px solid var(--rule);white-space:pre-wrap;overflow-wrap:anywhere}
+.log li:last-child{border-bottom:0}
+.log .q{color:var(--mute);font-size:14px}
+.log .a{font-weight:600}
+.log .err{color:var(--red);font-weight:500}
+.log .course{font:600 20px/1.2 "Source Serif 4",Georgia,serif;color:var(--slate);border-bottom:0;padding-top:16px}
+form{margin-top:12px}
+form .course{font:600 20px/1.2 "Source Serif 4",Georgia,serif;color:var(--slate);margin:0 0 8px}
+label{display:block;font-weight:500;margin-bottom:8px}
+.row{display:flex;gap:8px}
+input{flex:1;font:16px Inter,system-ui,sans-serif;padding:10px 12px;min-height:48px;border:1.5px solid var(--rule);border-radius:4px;background:var(--bg);color:var(--ink)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--slate);outline-offset:2px}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:48px;padding:0 18px;border:0;border-radius:4px;background:var(--ink);color:var(--bg);cursor:pointer}
+.msg{color:var(--red);font-weight:500;margin:8px 0 0;min-height:1.55em}
+</style>
+<section class="slip">
+  <ul class="log" id="log"></ul>
+  <form id="f" autocomplete="off" novalidate>
+    <p class="course" id="courseHead" hidden></p>
+    <label for="inp" id="lbl"></label>
+    <div class="row">
+      <input id="inp" type="text" autocorrect="off" spellcheck="false">
+      <button type="submit">Enter</button>
+    </div>
+    <p class="msg" id="msg" role="alert"></p>
+  </form>
+</section>
+
+<style>
+.report{margin-top:28px;border-top:3px solid var(--ink);padding-top:14px}
+.report h2{font:600 26px/1.1 "Source Serif 4",Georgia,serif;margin:0 0 6px}
+.report h3{font-size:14px;font-weight:600;color:var(--slate);margin:18px 0 4px}
+.report p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.report .bye{margin-top:22px;color:var(--mute)}
+</style>
+<section class="report" id="report" hidden aria-live="polite"></section>
+</main>
+
+<script>
+{
+const log=document.getElementById('log'),form=document.getElementById('f'),inp=document.getElementById('inp'),
+  lbl=document.getElementById('lbl'),msg=document.getElementById('msg'),courseHead=document.getElementById('courseHead'),
+  report=document.getElementById('report');
+
+const PROMPTS={
+  name:"Please enter your full name: ",
+  year:"What year are you in? (e.g. 1,2,3,4): ",
+  cname:"Please enter your course name: ",
+  cscore:"Please enter your course score (0-100): "
+};
+const BAD=["", " ", ".", ",", "none", "None"];
+
+let student_name="", year="";
+const course_names=[], course_grades=[], letters=[];
+const n=3;
+let phase="name", i=1;
+
+// Reads a number the same way Python's float() does, or returns null if Python would refuse it.
+function pyFloat(s){
+  const t=s.replace(/^\s+|\s+$/g,'');
+  if(/^[+-]?(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?$/.test(t)) return Number(t.replace(/_/g,''));
+  const sp=/^([+-]?)(inf|infinity|nan)$/i.exec(t);
+  if(sp) return sp[2].toLowerCase()==='nan'?NaN:(sp[1]==='-'?-Infinity:Infinity);
+  return null;
+}
+// Shows a number the way Python prints a float (85.0, 83.33333333333333, 1e-05).
+function pyStr(x){
+  if(Number.isNaN(x)) return 'nan';
+  if(x===Infinity) return 'inf';
+  if(x===-Infinity) return '-inf';
+  if(x===0) return Object.is(x,-0)?'-0.0':'0.0';
+  const sign=x<0?'-':'';
+  const [mant,es]=Math.abs(x).toExponential().split('e');
+  const e=+es, d=mant.replace('.','');
+  if(e>=-4&&e<16){
+    if(e<0) return sign+'0.'+'0'.repeat(-e-1)+d;
+    if(d.length<=e+1) return sign+d+'0'.repeat(e+1-d.length)+'.0';
+    return sign+d.slice(0,e+1)+'.'+d.slice(e+1);
+  }
+  const m=d.length>1?d[0]+'.'+d.slice(1):d;
+  return sign+m+'e'+(e<0?'-':'+')+String(Math.abs(e)).padStart(2,'0');
+}
+// Adds the scores the way Python's sum() does.
+function pySum(arr){
+  let f=0,c=0;
+  for(const x of arr){
+    const t=f+x;
+    if(Math.abs(f)>=Math.abs(x)) c+=(f-t)+x; else c+=(x-t)+f;
+    f=t;
+  }
+  if(c&&Number.isFinite(c)) f+=c;
+  return f;
+}
+function letterFor(g){
+  if(80<=g&&g<=100) return "A";
+  else if(70<=g&&g<80) return "B";
+  else if(60<=g&&g<70) return "C";
+  else if(50<=g&&g<60) return "D";
+  else if(40<=g&&g<50) return "E";
+  else return "F";
+}
+
+function addLog(cls,text){const li=document.createElement('li');li.className=cls;li.textContent=text;log.appendChild(li);}
+function addAnswer(q,a){const li=document.createElement('li');const qs=document.createElement('div');qs.className='q';qs.textContent=q;const as=document.createElement('div');as.className='a';as.textContent=a;li.append(qs,as);log.appendChild(li);}
+
+function show(){
+  lbl.textContent=PROMPTS[phase];
+  if(phase==='cname'){courseHead.hidden=false;courseHead.textContent="Course "+i;}
+  else if(phase!=='cscore'){courseHead.hidden=true;}
+  inp.value='';
+  inp.autocapitalize=(phase==='name'||phase==='cname')?'words':'off';
+  inp.focus();
+}
+
+form.addEventListener('submit',ev=>{
+  ev.preventDefault();
+  const v=inp.value;
+  msg.textContent='';
+  if(phase==='name'){
+    if(BAD.includes(v)){msg.textContent="Invalid name, please enter a valid name.";inp.select();return;}
+    student_name=v;addAnswer(PROMPTS.name,v);phase='year';
+  }else if(phase==='year'){
+    if(!["1","2","3","4"].includes(v)){msg.textContent="Invalid year, please enter a valid year (1,2,3,4).";inp.select();return;}
+    year=v;addAnswer(PROMPTS.year,v);phase='cname';
+  }else if(phase==='cname'){
+    if(BAD.includes(v)){msg.textContent="Invalid course name, please enter a valid course name.";inp.select();return;}
+    addLog('course',"Course "+i);
+    course_names.push(v);addAnswer(PROMPTS.cname,v);phase='cscore';
+  }else if(phase==='cscore'){
+    const g=pyFloat(v);
+    if(g===null){msg.textContent="Invalid input. Please enter a valid number.";inp.select();return;}
+    if(g<0||g>100){msg.textContent="Invalid score. Please enter a score between 0 and 100.";inp.select();return;}
+    course_grades.push(g);letters.push(letterFor(g));addAnswer(PROMPTS.cscore,v);
+    if(i<3){i++;phase='cname';}else{finish();return;}
+  }
+  show();
+});
+
+function finish(){
+  form.hidden=true;
+  const total_score=pySum(course_grades);
+  const average_score=total_score/n;
+  const overall_verdict=average_score>=65?"PASS":"FAIL";
+  const lines=[
+    ['h2',"STUDENT GRADE REPORT"],
+    ['h3',"--------Student Details--------"],
+    ['p',"Student Name:  "+student_name],
+    ['p',"Year:  "+year],
+    ['h3',"--------Grades--------"],
+    ['p',"Total Score:  "+pyStr(total_score)],
+    ['p',"Average Score:  "+pyStr(average_score)],
+    ['p',"Overall Verdict:  "+overall_verdict],
+    ['h3',"--------Course Breakdown--------"]
+  ];
+  for(let k=1;k<4;k++) lines.push(['p',"Course "+k+" : "+course_names[k-1]+" Score: "+pyStr(course_grades[k-1])+" Letter Grade: "+letters[k-1]]);
+  lines.push(['p bye',"Thank you for using the Grade Checker."]);
+  for(const [tag,text] of lines){const [t,cls]=tag.split(' ');const el=document.createElement(t);if(cls)el.className=cls;el.textContent=text;report.appendChild(el);}
+  report.hidden=false;
+  report.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+show();
+}
+</script>
+</body>
+</html>
